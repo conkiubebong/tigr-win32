@@ -1,10 +1,10 @@
 {
-  "name": "tigr-smtp",
-  "description": "SMTP and ESMTP client: commands, AUTH, STARTTLS and message submission.",
+  "name": "tigr-win32",
+  "description": "Thin, safe Windows API bindings for Tigr programs: last-error messages, file-backed I/O, directories, processes, environment, timers, system random.",
   "latest": "",
   "versions": {},
   "imports": [
-    "smtp"
+    "win32"
   ],
   "verified_targets": []
 }

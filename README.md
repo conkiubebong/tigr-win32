@@ -1,15 +1,15 @@
-# tigr-smtp
+# tigr-win32
 
-SMTP and ESMTP client: commands, AUTH, STARTTLS and message submission.
+Thin, safe Windows API bindings for Tigr programs: last-error messages, file-backed I/O, directories, processes, environment, timers, system random.
 
 ## Install
 
 ```sh
-daomai install tigr-smtp
+daomai install tigr-win32
 ```
 
 ## Import
 
 ```python
-import smtp
+import win32
 ```
