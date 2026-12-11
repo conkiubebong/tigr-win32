@@ -1,0 +1,39 @@
+"""Random bytes from the operating system (BCryptGenRandom with the system preferred generator).
+
+The `random` built-in of Tigr is a seeded generator and must not be used for keys, salts or tokens.
+"""
+
+import mem
+
+@extern("C", dll="bcrypt.dll")
+def BCryptGenRandom(algorithm: int, buffer: int, size: u32, flags: u32) -> i32:
+    pass
+
+BCRYPT_USE_SYSTEM_PREFERRED_RNG: int = 2
+
+
+def random_bytes(count: int) -> list[int]:
+    """`count` random bytes; raise OSError when the system generator fails."""
+    out: list[int] = []
+    if count <= 0:
+        return out
+    block: int = mem.alloc(count)
+    status: i32 = BCryptGenRandom(0, block, u32(count), u32(BCRYPT_USE_SYSTEM_PREFERRED_RNG))
+    if status != i32(0):
+        mem.free(block)
+        raise OSError("BCryptGenRandom failed")
+    for i in range(count):
+        out.append(mem.read_u8(block + i))
+    mem.free(block)
+    return out
+
+
+def random_u64() -> int:
+    """A random 64-bit value (as the signed int with the same bits)."""
+    data: list[int] = random_bytes(8)
+    value: int = data[0]
+    if value >= 128:
+        value -= 256
+    for i in range(1, 8):
+        value = value * 256 + data[i]
+    return value

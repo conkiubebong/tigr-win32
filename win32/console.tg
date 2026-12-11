@@ -1,0 +1,43 @@
+"""Standard handles and writing UTF-8 text to them."""
+
+import mem
+
+@extern("C", dll="kernel32.dll")
+def GetStdHandle(which: u32) -> int:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def WriteFile(h: int, buf: list[u8], n: u32, written: list[u32], ov: int) -> i32:
+    pass
+
+STD_INPUT: int = 4294967286
+STD_OUTPUT: int = 4294967285
+STD_ERROR: int = 4294967284
+
+
+def write_handle(which: int, text: str) -> bool:
+    """Write UTF-8 text to a standard handle (STD_OUTPUT or STD_ERROR); False on failure."""
+    handle: int = GetStdHandle(u32(which))
+    if handle == 0 or handle == -1:
+        return False
+    raw: list[u8] = text.encode_utf8z()
+    n: int = len(raw) - 1
+    if n == 0:
+        return True
+    block: int = mem.alloc(n + 1)
+    for i in range(n):
+        mem.write_u8(block + i, int(raw[i]))
+    done: list[u32] = [u32(0)]
+    ok: int = int(WriteFile(handle, block, u32(n), done, 0))
+    mem.free(block)
+    return ok != 0 and int(done[0]) == n
+
+
+def write_stderr(text: str) -> bool:
+    """Write UTF-8 text to standard error."""
+    return write_handle(STD_ERROR, text)
+
+
+def write_stdout(text: str) -> bool:
+    """Write UTF-8 text to standard output (no newline added, unbuffered)."""
+    return write_handle(STD_OUTPUT, text)

@@ -1,0 +1,82 @@
+"""Sleeping, tick counts and deadlines."""
+
+import time
+
+@extern("C", dll="kernel32.dll")
+def Sleep(milliseconds: u32) -> None:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def GetTickCount64() -> int:
+    pass
+
+
+def sleep_ms(ms: int) -> None:
+    """Block the thread for `ms` milliseconds (nothing for 0 or less)."""
+    if ms > 0:
+        Sleep(u32(ms))
+
+
+def tick_ms() -> int:
+    """Milliseconds since the system started (GetTickCount64; monotonic, about 15 ms resolution)."""
+    return GetTickCount64()
+
+
+def unix_seconds() -> int:
+    """Whole seconds since 1970-01-01."""
+    return int(time.now())
+
+
+def unix_millis() -> int:
+    """Milliseconds since 1970-01-01."""
+    return int(time.now() * 1000.0)
+
+
+def mono_millis() -> int:
+    """Milliseconds on the high resolution monotonic clock (only differences mean something)."""
+    return int(time.monotonic() * 1000.0)
+
+
+class Deadline:
+    """A point in time `ms` milliseconds from its creation, on the tick clock."""
+
+    end: int
+
+    def __init__(self, ms: int) -> None:
+        self.end = tick_ms() + ms
+
+    def remaining(self) -> int:
+        """Milliseconds left, 0 once expired."""
+        left: int = self.end - tick_ms()
+        if left < 0:
+            return 0
+        return left
+
+    def expired(self) -> bool:
+        """True once the time is up."""
+        return tick_ms() >= self.end
+
+    def sleep_until(self, step_ms: int) -> None:
+        """Sleep in steps of at most `step_ms` until the deadline."""
+        while not self.expired():
+            left: int = self.remaining()
+            if left > step_ms:
+                left = step_ms
+            sleep_ms(left)
+
+
+class Stopwatch:
+    """Elapsed time on the monotonic clock."""
+
+    start: int
+
+    def __init__(self) -> None:
+        self.start = mono_millis()
+
+    def elapsed_ms(self) -> int:
+        """Milliseconds since creation or the last reset."""
+        return mono_millis() - self.start
+
+    def reset(self) -> None:
+        """Start again from zero."""
+        self.start = mono_millis()

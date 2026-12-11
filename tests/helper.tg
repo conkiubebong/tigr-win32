@@ -1,0 +1,20 @@
+"""Child process used by test_win32: `echo <out file> args...` writes its arguments and exits 7; `sleep` waits."""
+
+import sys
+from win32.file import write_all
+from win32.text import utf8_of
+from win32.clock import sleep_ms
+
+
+def main() -> None:
+    mode: str = sys.argv[1]
+    if mode == "echo":
+        parts: list[str] = []
+        for i in range(3, len(sys.argv)):
+            parts.append(sys.argv[i])
+        write_all(sys.argv[2], utf8_of("|".join(parts) + "|"))
+        sys.exit(7)
+    sleep_ms(30000)
+
+
+main()

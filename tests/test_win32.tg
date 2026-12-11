@@ -1,0 +1,178 @@
+"""Tests for tigr-win32. Run through tests/run_tests.ps1 (it passes a scratch folder and the helper exe)."""
+
+import sys
+from win32.errors import *
+from win32.text import *
+from win32.path import *
+from win32.file import *
+from win32.process import *
+from win32.clock import *
+from win32.random import *
+from win32.console import *
+
+failures: int = 0
+checks: int = 0
+
+
+def check(ok: bool, what: str) -> None:
+    global failures
+    global checks
+    checks += 1
+    if not ok:
+        failures += 1
+        print("FAIL " + what)
+
+
+def sample(n: int, salt: int) -> list[int]:
+    out: list[int] = []
+    for i in range(n):
+        out.append((i * 31 + i // 7 + salt) & 255)
+    return out
+
+
+def main() -> None:
+    work: str = sys.argv[1]
+    helper: str = sys.argv[2]
+    remove_tree(work)
+    check(make_dirs(work) == 0 and is_dir(work), "make_dirs")
+
+    # errors
+    check(error_text(2) != "" and error_text(2).startswith("The system cannot find the file"), "error_text(2)")
+    check(describe(5).endswith("(os error 5)"), "describe")
+    check(describe(999999).endswith("os error 999999"), "describe unknown code")
+    clear_last_error()
+    check(last_error() == 0, "clear_last_error")
+
+    # text
+    check(hex_of(utf8_of("a\u00e9")) == "61c3a9", "utf8_of / hex_of")
+    block: int = wide_block("h\u00e9\U0001f600")
+    check(from_block(block, 100) == "h\u00e9\U0001f600", "wide_block round trip")
+
+    # path helpers
+    check(join("a", "b") == "a\\b" and join("a\\", "b") == "a\\b" and join("", "b") == "b" and join_with("a", "b", "/") == "a/b", "join")
+    check(parent_of("a\\b\\c.txt") == "a\\b" and parent_of("c.txt") == "" and file_name("a/b/c.txt") == "c.txt", "parent_of / file_name")
+    check(with_extension("a\\b.json", "tmp") == "a\\b.tmp" and with_extension("a\\b", "tmp") == "a\\b.tmp" and with_extension("a\\.hwm", "tmp") == "a\\.hwm.tmp" and with_extension("a\\b.c.d", "") == "a\\b.c", "with_extension")
+    check(full_path("C:\\a\\..\\b") == "C:\\b", "full_path")
+    check(is_dir(temp_dir()) and not temp_dir().endswith("\\"), "temp_dir")
+    check(file_name(module_path()).endswith(".exe"), "module_path")
+
+    # files
+    p: str = join(work, "one.bin")
+    data: list[int] = sample(3000000, 7)
+    check(write_file(p, data) == 0, "write_file")
+    check(file_size(p) == 3000000 and exists(p) and is_file(p) and not is_dir(p), "size / exists")
+    check(read_all(p) == data, "read_all (3 MB)")
+    check(read_range(p, 1000000, 10) == data[1000000:1000010], "read_range")
+    check(read_range(p, 2999995, 100) == data[2999995:3000000], "read_range past the end")
+    check(same_content(p, data) and not same_content(p, sample(3000000, 8)) and not same_content(p, data[0:10]), "same_content")
+    u8data: list[u8] = []
+    check(read_file_u8(p, u8data) == 0 and len(u8data) == 3000000 and int(u8data[2999999]) == data[2999999], "read_file_u8")
+    small: list[u8] = [u8(1), u8(2), u8(255)]
+    check(write_file_u8(join(work, "u8.bin"), small, True) == 0 and read_all(join(work, "u8.bin")) == [1, 2, 255], "write_file_u8")
+    check(append_file(join(work, "u8.bin"), [9, 8]) == 0 and append_file_u8(join(work, "u8.bin"), small) == 0 and read_all(join(work, "u8.bin")) == [1, 2, 255, 9, 8, 1, 2, 255], "append")
+    check(write_file(join(work, "empty"), []) == 0 and file_size(join(work, "empty")) == 0 and read_all(join(work, "empty")) == [], "empty file")
+    check(write_file(join(work, "uni\u00e9 \u4e2d.txt"), [65]) == 0 and "uni\u00e9 \u4e2d.txt" in list_dir(work), "unicode names")
+
+    # handles
+    f: File = open_read(p)
+    check(f.valid and f.size() == 3000000, "File.open_read")
+    check(f.seek(5, FILE_BEGIN) and f.read(3) == data[5:8], "File.seek / read")
+    check(f.seek(-2, FILE_END) and f.read(10) == data[2999998:3000000], "seek from the end")
+    f.close()
+    f.close()
+    g: File = create(join(work, "h.bin"))
+    check(g.valid and g.write([1, 2, 3]) and g.flush(), "File.create / write")
+    g.close()
+    check(read_all(join(work, "h.bin")) == [1, 2, 3], "File content")
+    missing: File = open_read(join(work, "nothing"))
+    check(not missing.valid and missing.code == ERROR_FILE_NOT_FOUND, "open of a missing file reports code 2")
+
+    # errors through the raising wrappers
+    raised: bool = False
+    try:
+        read_all(join(work, "nothing"))
+    except OSError as e:
+        raised = "(os error 2)" in str(e) and raised_code() == 2 and "nothing" in str(e)
+    check(raised, "read_all raises OSError with the code")
+    check(read_file(join(work, "nothing"), []) == ERROR_FILE_NOT_FOUND, "read_file returns the code")
+    check(write_file(join(work, "no\\dir\\x"), [1]) == ERROR_PATH_NOT_FOUND, "write into a missing folder")
+
+    # directories and removal
+    check(make_dirs(join(work, "a\\b\\c")) == 0 and is_dir(join(work, "a\\b\\c")) and make_dirs(join(work, "a\\b\\c\\")) == 0, "make_dirs nested and twice")
+    check(write_file(join(work, "a\\b\\c\\f.txt"), [1]) == 0 and write_file(join(work, "a\\g.txt"), [1]) == 0, "files in folders")
+    names: list[str] = list_dir(join(work, "a"))
+    names.sort()
+    check(names == ["b", "g.txt"], "list_dir")
+    check(list_dir(join(work, "nothing")) == [], "list_dir of a missing folder")
+    check(remove_dir(join(work, "a")) == ERROR_DIR_NOT_EMPTY, "remove_dir on a full folder")
+    remove_tree(join(work, "a"))
+    check(not exists(join(work, "a")), "remove_tree")
+    check(remove_file(join(work, "nothing")) == ERROR_FILE_NOT_FOUND, "remove_file code")
+    check(copy_file(p, join(work, "copy.bin")) == 0 and read_all(join(work, "copy.bin")) == data, "copy_file")
+    check(write_file(join(work, "swap.bin"), [1]) == 0 and rename_over(join(work, "copy.bin"), join(work, "swap.bin")) == 0 and file_size(join(work, "swap.bin")) == 3000000 and not exists(join(work, "copy.bin")), "rename_over replaces")
+    check(write_atomic(join(work, "atomic.json"), [49, 50]) == 0 and read_all(join(work, "atomic.json")) == [49, 50] and not exists(join(work, "atomic.tmp")), "write_atomic")
+    check(write_atomic_u8(join(work, "atomic.json"), small) == 0 and read_all(join(work, "atomic.json")) == [1, 2, 255], "write_atomic_u8")
+
+    # environment
+    check(not env_has("TIGR_WIN32_TEST") and get_env("TIGR_WIN32_TEST") == "", "unset variable")
+    check(set_env("TIGR_WIN32_TEST", "") and env_has("TIGR_WIN32_TEST") and get_env("TIGR_WIN32_TEST") == "", "empty variable exists")
+    check(set_env("TIGR_WIN32_TEST", "v\u00e9") and get_env("TIGR_WIN32_TEST") == "v\u00e9", "set_env")
+    check(unset_env("TIGR_WIN32_TEST") and not env_has("TIGR_WIN32_TEST"), "unset_env")
+    check(len(get_env("PATH")) > 3, "get_env PATH")
+
+    # command lines
+    check(quote_arg("plain") == "plain" and quote_arg("a b") == "\"a b\"" and quote_arg("") == "\"\"" and quote_arg("a\"b") == "\"a\\\"b\"" and quote_arg("a b\\") == "\"a b\\\\\"", "quote_arg")
+    check(command_line("C:\\x y\\p.exe", ["1", "2 3"]) == "\"C:\\x y\\p.exe\" 1 \"2 3\"", "command_line")
+
+    # processes
+    check(process_id() > 0 and pid_alive(process_id()), "process_id / pid_alive")
+    out: str = join(work, "child.out")
+    child: Child = spawn(helper, ["echo", out, "a b", "c\"d"], work, CREATE_NO_WINDOW)
+    check(child.wait(10000) and child.exit_code() == 7, "child finished with its exit code")
+    child.close()
+    check(read_all(out) == utf8_of("a b|c\"d|"), "child received its arguments")
+    check(run(helper, ["echo", join(work, "run.out"), "x"], 10000) == 7, "run")
+    check(run(helper, ["sleep"], 300) == -1, "run kills after the timeout")
+    sleeper: Child = spawn(helper, ["sleep"], "", CREATE_NO_WINDOW)
+    check(sleeper.exit_code() == -1 and pid_alive(sleeper.pid) and not sleeper.wait(50), "running child")
+    kill_pid(sleeper.pid)
+    check(sleeper.wait(5000) and not pid_alive(sleeper.pid), "kill_pid")
+    sleeper.close()
+    raised = False
+    try:
+        spawn(join(work, "missing.exe"), [], "", 0)
+    except OSError as e:
+        raised = raised_code() == ERROR_FILE_NOT_FOUND
+    check(raised, "spawn of a missing program raises")
+
+    # clock
+    before: int = tick_ms()
+    sleep_ms(60)
+    check(tick_ms() - before >= 40, "sleep_ms / tick_ms")
+    d: Deadline = Deadline(120)
+    check(not d.expired() and d.remaining() > 0, "Deadline running")
+    d.sleep_until(20)
+    check(d.expired() and d.remaining() == 0, "Deadline expired")
+    w: Stopwatch = Stopwatch()
+    sleep_ms(30)
+    check(w.elapsed_ms() >= 20, "Stopwatch")
+    check(unix_seconds() > 1700000000 and unix_millis() // 1000 >= unix_seconds() - 1, "unix time")
+
+    # random
+    a: list[int] = random_bytes(32)
+    b: list[int] = random_bytes(32)
+    check(len(a) == 32 and a != b and random_bytes(0) == [], "random_bytes")
+    check(random_u64() != random_u64(), "random_u64")
+
+    # console
+    check(write_stderr("") and write_stdout(""), "console writes")
+
+    print("checks", checks)
+    if failures == 0:
+        print("RESULT: PASS")
+    else:
+        print("RESULT: FAIL", failures)
+        sys.exit(1)
+
+
+main()

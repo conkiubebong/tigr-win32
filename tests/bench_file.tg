@@ -1,0 +1,34 @@
+"""Throughput of the file helpers: run `bench_file.exe <scratch folder>`."""
+
+import sys
+import time
+from win32.file import write_file, read_all, same_content, read_file_u8, remove_tree, create_dirs
+from win32.path import join
+
+
+def main() -> None:
+    work: str = sys.argv[1]
+    remove_tree(work)
+    create_dirs(work)
+    data: list[int] = []
+    for i in range(32000000):
+        data.append((i * 31 + i // 7) & 255)
+    p: str = join(work, "big.bin")
+    t0: float = time.monotonic()
+    write_file(p, data)
+    t1: float = time.monotonic()
+    back: list[int] = read_all(p)
+    t2: float = time.monotonic()
+    same: bool = same_content(p, data)
+    t3: float = time.monotonic()
+    raw: list[u8] = []
+    read_file_u8(p, raw)
+    t4: float = time.monotonic()
+    print("write_file  32 MB:", 32.0 / (t1 - t0), "MB/s")
+    print("read_all    32 MB:", 32.0 / (t2 - t1), "MB/s", len(back))
+    print("same_content 32 MB:", 32.0 / (t3 - t2), "MB/s", same)
+    print("read_file_u8 32 MB:", 32.0 / (t4 - t3), "MB/s", len(raw))
+    remove_tree(work)
+
+
+main()

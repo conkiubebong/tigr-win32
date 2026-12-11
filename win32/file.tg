@@ -1,0 +1,588 @@
+"""Files and directories: handles, whole-file and ranged I/O, listing, atomic replace.
+
+Two layers. Functions named `read_file`, `write_file`, `make_dirs`, ... return 0 on success or the
+Win32 error code (see win32.errors), so best-effort callers can ignore failures. The `read_all`,
+`write_all`, ... wrappers raise OSError("<op> <path>: <message> (os error N)") instead.
+
+Data is `list[int]` (bytes 0..255); the `*_u8` variants take `list[u8]`. Big transfers go through
+raw memory blocks of CHUNK bytes, so a 70 MB file costs 70 MB of reads, not 70 MB of lists per call.
+
+The kernel32 declarations match the ones used by core/adb, core/store and DaomaiUI, so one program
+can mix them. `DeleteFileW` takes a `list[u16]` here, as there; a program that also imports `fs`
+(whose runtime declares it differently) must not call `fs.remove`.
+"""
+
+import mem
+from win32.errors import last_error, raise_os, clear_last_error
+from win32.text import wide, wide_block, from_block
+from win32.path import join, parent_of, with_extension
+
+@extern("C", dll="kernel32.dll")
+def CreateFileW(name: list[u16], access: u32, share: u32, sec: int, disp: u32, flags: u32, templ: int) -> int:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def ReadFile(file: int, buffer: list[u8], count: u32, read_count: list[u32], overlapped: int) -> u32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def WriteFile(h: int, buf: list[u8], n: u32, written: list[u32], ov: int) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def CloseHandle(h: int) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def GetFileSizeEx(file: int, size: int) -> u32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def SetFilePointerEx(handle: int, distance: int, new_position: int, method: u32) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def FlushFileBuffers(handle: int) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def GetFileAttributesW(name: list[u16]) -> u32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def CreateDirectoryW(path: list[u16], attributes: int) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def DeleteFileW(path: list[u16]) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def RemoveDirectoryW(path: list[u16]) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def CopyFileW(source: list[u16], target: list[u16], fail_if_exists: i32) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def MoveFileExW(source: list[u16], destination: list[u16], flags: u32) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def FindFirstFileW(pattern: int, data: int) -> int:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def FindNextFileW(handle: int, data: int) -> u32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def FindClose(handle: int) -> u32:
+    pass
+
+INVALID_HANDLE: int = -1
+INVALID_ATTRIBUTES: int = 4294967295
+ATTRIBUTE_DIRECTORY: int = 16
+ATTRIBUTE_READONLY: int = 1
+GENERIC_READ: int = 2147483648
+GENERIC_WRITE: int = 1073741824
+FILE_APPEND_DATA: int = 4
+SHARE_READ: int = 1
+SHARE_ALL: int = 7
+CREATE_NEW: int = 1
+CREATE_ALWAYS: int = 2
+OPEN_EXISTING: int = 3
+OPEN_ALWAYS: int = 4
+FILE_BEGIN: int = 0
+FILE_CURRENT: int = 1
+FILE_END: int = 2
+CHUNK: int = 1048576
+
+
+# ------------------------------------------------------------------ queries ---
+
+def attributes(path: str) -> int:
+    """File attributes, INVALID_ATTRIBUTES when the path does not exist."""
+    name: list[u16] = wide(path)
+    return int(GetFileAttributesW(name))
+
+
+def exists(path: str) -> bool:
+    """A file or directory is there."""
+    return attributes(path) != INVALID_ATTRIBUTES
+
+
+def is_dir(path: str) -> bool:
+    """An existing directory."""
+    a: int = attributes(path)
+    return a != INVALID_ATTRIBUTES and (a & ATTRIBUTE_DIRECTORY) != 0
+
+
+def is_file(path: str) -> bool:
+    """An existing non-directory."""
+    a: int = attributes(path)
+    return a != INVALID_ATTRIBUTES and (a & ATTRIBUTE_DIRECTORY) == 0
+
+
+# ------------------------------------------------------------------ handles ---
+
+class File:
+    """An open file. `valid` is False when opening failed (`code` then holds the Win32 error)."""
+
+    handle: int
+    path: str
+    valid: bool
+    code: int
+
+    def __init__(self, handle: int, path: str, code: int) -> None:
+        self.handle = handle
+        self.path = path
+        self.valid = handle != INVALID_HANDLE
+        self.code = code
+
+    def read_block(self, block: int, count: int) -> int:
+        """Read up to `count` bytes into the memory block; the count read (0 at the end) or -1 on error."""
+        done: list[u32] = [u32(0)]
+        ok: int = int(ReadFile(self.handle, block, u32(count), done, 0))
+        if ok == 0:
+            self.code = last_error()
+            return -1
+        return int(done[0])
+
+    def write_block(self, block: int, count: int) -> bool:
+        """Write `count` bytes from the memory block."""
+        if count == 0:
+            return True
+        done: list[u32] = [u32(0)]
+        ok: int = int(WriteFile(self.handle, block, u32(count), done, 0))
+        if ok == 0 or int(done[0]) != count:
+            self.code = last_error()
+            return False
+        return True
+
+    def read(self, count: int) -> list[int]:
+        """Up to `count` bytes (fewer at the end of the file; empty at the end or on error)."""
+        out: list[int] = []
+        block: int = mem.alloc(CHUNK)
+        left: int = count
+        while left > 0:
+            want: int = left
+            if want > CHUNK:
+                want = CHUNK
+            got: int = self.read_block(block, want)
+            if got <= 0:
+                break
+            for i in range(got):
+                out.append(mem.read_u8(block + i))
+            left -= got
+        mem.free(block)
+        return out
+
+    def write(self, data: list[int]) -> bool:
+        """Write all of `data`."""
+        block: int = mem.alloc(CHUNK)
+        at: int = 0
+        n: int = len(data)
+        ok: bool = True
+        while ok and at < n:
+            take: int = n - at
+            if take > CHUNK:
+                take = CHUNK
+            for i in range(take):
+                mem.write_u8(block + i, data[at + i])
+            ok = self.write_block(block, take)
+            at += take
+        mem.free(block)
+        return ok
+
+    def seek(self, offset: int, method: int) -> bool:
+        """SetFilePointerEx (FILE_BEGIN, FILE_CURRENT or FILE_END)."""
+        if int(SetFilePointerEx(self.handle, offset, 0, u32(method))) == 0:
+            self.code = last_error()
+            return False
+        return True
+
+    def size(self) -> int:
+        """Length in bytes, -1 on error."""
+        field: int = mem.alloc(8)
+        ok: int = int(GetFileSizeEx(self.handle, field))
+        n: int = mem.read_i64(field)
+        mem.free(field)
+        if ok == 0:
+            self.code = last_error()
+            return -1
+        return n
+
+    def flush(self) -> bool:
+        """FlushFileBuffers."""
+        return int(FlushFileBuffers(self.handle)) != 0
+
+    def close(self) -> None:
+        """Close the handle (safe to call twice)."""
+        if self.valid:
+            CloseHandle(self.handle)
+            self.valid = False
+
+
+def open_read(path: str) -> File:
+    """Open an existing file for reading (shared with every other user)."""
+    name: list[u16] = wide(path)
+    h: int = CreateFileW(name, u32(GENERIC_READ), u32(SHARE_ALL), 0, u32(OPEN_EXISTING), u32(128), 0)
+    code: int = 0
+    if h == INVALID_HANDLE:
+        code = last_error()
+    return File(h, path, code)
+
+
+def create(path: str) -> File:
+    """Create or truncate a file for writing (readers allowed)."""
+    name: list[u16] = wide(path)
+    h: int = CreateFileW(name, u32(GENERIC_WRITE), u32(SHARE_READ), 0, u32(CREATE_ALWAYS), u32(128), 0)
+    code: int = 0
+    if h == INVALID_HANDLE:
+        code = last_error()
+    return File(h, path, code)
+
+
+def open_append(path: str) -> File:
+    """Open for appending, creating the file; every write lands at the end."""
+    name: list[u16] = wide(path)
+    h: int = CreateFileW(name, u32(FILE_APPEND_DATA), u32(SHARE_READ), 0, u32(OPEN_ALWAYS), u32(128), 0)
+    code: int = 0
+    if h == INVALID_HANDLE:
+        code = last_error()
+    return File(h, path, code)
+
+
+# ------------------------------------------------------------ whole files ---
+
+def file_size(path: str) -> int:
+    """Length in bytes, -1 when the file cannot be opened."""
+    f: File = open_read(path)
+    if not f.valid:
+        return -1
+    n: int = f.size()
+    f.close()
+    return n
+
+
+def read_range_file(path: str, offset: int, count: int, out: list[int]) -> int:
+    """Append bytes `offset` .. `offset + count` (fewer at the end) to `out`; 0 or the Win32 error."""
+    f: File = open_read(path)
+    if not f.valid:
+        return f.code
+    if offset > 0 and not f.seek(offset, FILE_BEGIN):
+        code: int = f.code
+        f.close()
+        return code
+    block: int = mem.alloc(CHUNK)
+    left: int = count
+    code2: int = 0
+    while left > 0:
+        want: int = left
+        if want > CHUNK:
+            want = CHUNK
+        got: int = f.read_block(block, want)
+        if got < 0:
+            code2 = f.code
+            break
+        if got == 0:
+            break
+        for i in range(got):
+            out.append(mem.read_u8(block + i))
+        left -= got
+    mem.free(block)
+    f.close()
+    return code2
+
+
+def read_file(path: str, out: list[int]) -> int:
+    """Append the whole file to `out`; 0 or the Win32 error."""
+    size: int = file_size(path)
+    if size < 0:
+        return open_read(path).code
+    return read_range_file(path, 0, size, out)
+
+
+def read_file_u8(path: str, out: list[u8]) -> int:
+    """Like read_file for a `list[u8]` buffer."""
+    f: File = open_read(path)
+    if not f.valid:
+        return f.code
+    block: int = mem.alloc(CHUNK)
+    code: int = 0
+    more: bool = True
+    while more:
+        got: int = f.read_block(block, CHUNK)
+        if got < 0:
+            code = f.code
+            more = False
+        elif got == 0:
+            more = False
+        else:
+            for i in range(got):
+                out.append(u8(mem.read_u8(block + i)))
+    mem.free(block)
+    f.close()
+    return code
+
+
+def write_file(path: str, data: list[int]) -> int:
+    """Create or truncate `path` with `data`, flushed; 0 or the Win32 error."""
+    f: File = create(path)
+    if not f.valid:
+        return f.code
+    ok: bool = f.write(data)
+    code: int = f.code
+    if ok:
+        f.flush()
+    f.close()
+    if ok:
+        return 0
+    return code
+
+
+def write_file_u8(path: str, data: list[u8], flush: bool = False) -> int:
+    """Create or truncate `path` with a `list[u8]`; 0 or the Win32 error."""
+    f: File = create(path)
+    if not f.valid:
+        return f.code
+    n: int = len(data)
+    block: int = mem.alloc(n + 1)
+    for i in range(n):
+        mem.write_u8(block + i, int(data[i]))
+    ok: bool = f.write_block(block, n)
+    mem.free(block)
+    code: int = f.code
+    if ok and flush:
+        f.flush()
+    f.close()
+    if ok:
+        return 0
+    return code
+
+
+def append_file(path: str, data: list[int]) -> int:
+    """Append `data`, creating the file; 0 or the Win32 error."""
+    f: File = open_append(path)
+    if not f.valid:
+        return f.code
+    ok: bool = f.write(data)
+    code: int = f.code
+    f.close()
+    if ok:
+        return 0
+    return code
+
+
+def append_file_u8(path: str, data: list[u8]) -> int:
+    """Append a `list[u8]`; 0 or the Win32 error."""
+    f: File = open_append(path)
+    if not f.valid:
+        return f.code
+    n: int = len(data)
+    block: int = mem.alloc(n + 1)
+    for i in range(n):
+        mem.write_u8(block + i, int(data[i]))
+    ok: bool = f.write_block(block, n)
+    mem.free(block)
+    code: int = f.code
+    f.close()
+    if ok:
+        return 0
+    return code
+
+
+def same_content(path: str, data: list[int]) -> bool:
+    """True when the file exists and holds exactly `data` (compared in chunks, nothing is kept)."""
+    size: int = file_size(path)
+    if size != len(data):
+        return False
+    f: File = open_read(path)
+    if not f.valid:
+        return False
+    block: int = mem.alloc(CHUNK)
+    at: int = 0
+    same: bool = True
+    while same and at < size:
+        want: int = size - at
+        if want > CHUNK:
+            want = CHUNK
+        got: int = f.read_block(block, want)
+        if got <= 0:
+            same = False
+        else:
+            for i in range(got):
+                if mem.read_u8(block + i) != data[at + i]:
+                    same = False
+                    break
+            at += got
+    mem.free(block)
+    f.close()
+    return same
+
+
+# --------------------------------------------------------- operations ---
+
+def remove_file(path: str) -> int:
+    """DeleteFileW; 0 or the Win32 error."""
+    name: list[u16] = wide(path)
+    if int(DeleteFileW(name)) != 0:
+        return 0
+    return last_error()
+
+
+def rename_over(source: str, target: str) -> int:
+    """Move a file, replacing the target (MOVEFILE_REPLACE_EXISTING); 0 or the Win32 error."""
+    a: list[u16] = wide(source)
+    b: list[u16] = wide(target)
+    if int(MoveFileExW(a, b, u32(1))) != 0:
+        return 0
+    return last_error()
+
+
+def copy_file(source: str, target: str) -> int:
+    """CopyFileW over an existing target; 0 or the Win32 error."""
+    a: list[u16] = wide(source)
+    b: list[u16] = wide(target)
+    if int(CopyFileW(a, b, i32(0))) != 0:
+        return 0
+    return last_error()
+
+
+def make_dir(path: str) -> int:
+    """CreateDirectoryW for one level; an existing directory counts as success."""
+    name: list[u16] = wide(path)
+    if int(CreateDirectoryW(name, 0)) != 0:
+        return 0
+    code: int = last_error()
+    if is_dir(path):
+        return 0
+    return code
+
+
+def make_dirs(path: str) -> int:
+    """create_dir_all: the directory and its missing parents; 0 or the Win32 error."""
+    if path == "":
+        return 0
+    k: int = len(path) - 1
+    while k > 0 and (path[k] == "/" or path[k] == "\\"):
+        k -= 1
+    clean: str = path[0:k + 1]
+    if is_dir(clean):
+        return 0
+    parent: str = parent_of(clean)
+    if parent != "" and parent[len(parent) - 1] != ":":
+        code: int = make_dirs(parent)
+        if code != 0:
+            return code
+    return make_dir(clean)
+
+
+def remove_dir(path: str) -> int:
+    """RemoveDirectoryW (the directory must be empty); 0 or the Win32 error."""
+    name: list[u16] = wide(path)
+    if int(RemoveDirectoryW(name)) != 0:
+        return 0
+    return last_error()
+
+
+def list_dir(path: str) -> list[str]:
+    """Names (not paths) in a directory without . and ..; empty when it cannot be listed."""
+    names: list[str] = []
+    pattern: str = join(path, "*")
+    block: int = wide_block(pattern)
+    data: int = mem.alloc(600)
+    h: int = FindFirstFileW(block, data)
+    mem.free(block)
+    if h == INVALID_HANDLE:
+        mem.free(data)
+        return names
+    more: bool = True
+    while more:
+        name: str = from_block(data + 44, 260)
+        if name != "." and name != "..":
+            names.append(name)
+        more = int(FindNextFileW(h, data)) != 0
+    FindClose(h)
+    mem.free(data)
+    return names
+
+
+def remove_tree(path: str) -> None:
+    """Delete a file, or a directory with everything in it; failures are ignored."""
+    if not exists(path):
+        return
+    if not is_dir(path):
+        remove_file(path)
+        return
+    for name in list_dir(path):
+        remove_tree(join(path, name))
+    remove_dir(path)
+
+
+def write_atomic(path: str, data: list[int]) -> int:
+    """Write `<path>` through a temporary file with the extension `tmp` and rename it over `path`."""
+    tmp: str = with_extension(path, "tmp")
+    code: int = write_file(tmp, data)
+    if code != 0:
+        return code
+    return rename_over(tmp, path)
+
+
+def write_atomic_u8(path: str, data: list[u8]) -> int:
+    """write_atomic for a `list[u8]`."""
+    tmp: str = with_extension(path, "tmp")
+    code: int = write_file_u8(tmp, data)
+    if code != 0:
+        return code
+    return rename_over(tmp, path)
+
+
+# -------------------------------------------------- raising wrappers ---
+
+def read_all(path: str) -> list[int]:
+    """The whole file; raise OSError when it cannot be read."""
+    out: list[int] = []
+    code: int = read_file(path, out)
+    if code != 0:
+        raise_os("read", path, code)
+    return out
+
+
+def read_range(path: str, offset: int, count: int) -> list[int]:
+    """Bytes `offset` .. `offset + count` (fewer at the end); raise OSError on failure."""
+    out: list[int] = []
+    code: int = read_range_file(path, offset, count, out)
+    if code != 0:
+        raise_os("read", path, code)
+    return out
+
+
+def write_all(path: str, data: list[int]) -> None:
+    """Create or replace the file; raise OSError on failure."""
+    code: int = write_file(path, data)
+    if code != 0:
+        raise_os("write", path, code)
+
+
+def append_all(path: str, data: list[int]) -> None:
+    """Append to the file; raise OSError on failure."""
+    code: int = append_file(path, data)
+    if code != 0:
+        raise_os("append", path, code)
+
+
+def replace_file(source: str, target: str) -> None:
+    """rename_over that raises OSError."""
+    code: int = rename_over(source, target)
+    if code != 0:
+        raise_os("rename", source, code)
+
+
+def create_dirs(path: str) -> None:
+    """make_dirs that raises OSError."""
+    code: int = make_dirs(path)
+    if code != 0:
+        raise_os("mkdir", path, code)

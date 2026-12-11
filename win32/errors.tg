@@ -1,0 +1,98 @@
+"""Last-error codes and their system messages.
+
+`FormatMessageW` and `GetLastError` have the same declarations as the Tigr
+runtime library (`rt/fs.tg`), so a program may use `fs` and this module together.
+"""
+
+import mem
+
+@extern("C", dll="kernel32.dll")
+def GetLastError() -> u32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def SetLastError(code: u32) -> None:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def FormatMessageW(flags: u32, source: int, message: u32, language: u32, buffer: int, size: u32, args: int) -> u32:
+    pass
+
+ERROR_SUCCESS: int = 0
+ERROR_FILE_NOT_FOUND: int = 2
+ERROR_PATH_NOT_FOUND: int = 3
+ERROR_ACCESS_DENIED: int = 5
+ERROR_INVALID_HANDLE: int = 6
+ERROR_NOT_ENOUGH_MEMORY: int = 8
+ERROR_INVALID_DRIVE: int = 15
+ERROR_NOT_SAME_DEVICE: int = 17
+ERROR_SHARING_VIOLATION: int = 32
+ERROR_LOCK_VIOLATION: int = 33
+ERROR_HANDLE_EOF: int = 38
+ERROR_FILE_EXISTS: int = 80
+ERROR_INVALID_PARAMETER: int = 87
+ERROR_BROKEN_PIPE: int = 109
+ERROR_INSUFFICIENT_BUFFER: int = 122
+ERROR_ALREADY_EXISTS: int = 183
+ERROR_ENVVAR_NOT_FOUND: int = 203
+ERROR_DIR_NOT_EMPTY: int = 145
+ERROR_NO_MORE_FILES: int = 18
+WAIT_TIMEOUT: int = 258
+ERROR_OPERATION_ABORTED: int = 995
+
+
+def last_error() -> int:
+    """GetLastError of the calling thread."""
+    return int(GetLastError())
+
+
+def clear_last_error() -> None:
+    """Set the last error to 0 (needed before calls that succeed without touching it)."""
+    SetLastError(u32(0))
+
+
+def error_text(code: int) -> str:
+    """The system message for `code`, trailing white space removed ("" when there is none)."""
+    buffer: int = mem.alloc(2048)
+    n: int = int(FormatMessageW(u32(4608), 0, u32(code), u32(0), buffer, u32(1024), 0))
+    out: list[str] = []
+    k: int = 0
+    while k < n:
+        unit: int = mem.read_u16(buffer + 2 * k)
+        k += 1
+        if unit >= 55296 and unit < 56320 and k < n:
+            low: int = mem.read_u16(buffer + 2 * k)
+            if low >= 56320 and low < 57344:
+                unit = 65536 + (unit - 55296) * 1024 + (low - 56320)
+                k += 1
+        if unit >= 55296 and unit < 57344:
+            unit = 65533
+        out.append(chr(unit))
+    mem.free(buffer)
+    text: str = "".join(out)
+    end: int = len(text)
+    while end > 0 and (text[end - 1] == " " or text[end - 1] == "\r" or text[end - 1] == "\n"):
+        end -= 1
+    return text[0:end]
+
+
+def describe(code: int) -> str:
+    """`<message> (os error <code>)`, the form the Tigr runtime uses."""
+    text: str = error_text(code)
+    if text == "":
+        return "os error " + str(code)
+    return text + " (os error " + str(code) + ")"
+
+
+_raised: list[int] = [0]
+
+
+def raise_os(what: str, path: str, code: int) -> None:
+    """Raise OSError("<what> <path>: <message> (os error N)") and remember N for `raised_code`."""
+    _raised[0] = code
+    raise OSError(what + " " + path + ": " + describe(code))
+
+
+def raised_code() -> int:
+    """The Win32 code of the most recent OSError raised by this package (0 when none)."""
+    return _raised[0]

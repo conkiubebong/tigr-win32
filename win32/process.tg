@@ -1,0 +1,215 @@
+"""Environment variables, process ids and child processes.
+
+`spawn` starts a program without a shell; `Child` waits for it, reads its exit code or kills it.
+The declarations of CreateProcessW, WaitForSingleObject, GetExitCodeProcess, TerminateProcess and
+CloseHandle match core/adb and DaomaiUI.
+"""
+
+import mem
+from win32.errors import last_error, clear_last_error, raise_os, ERROR_ENVVAR_NOT_FOUND, ERROR_INVALID_PARAMETER, WAIT_TIMEOUT
+from win32.text import wide, wide_block
+
+@extern("C", dll="kernel32.dll")
+def GetEnvironmentVariableW(name: list[u16], buf: list[u16], size: u32) -> u32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def SetEnvironmentVariableW(name: list[u16], value: list[u16]) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def GetCurrentProcessId() -> u32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def CreateProcessW(application: list[u16], command: list[u16], process_attrs: int, thread_attrs: int, inherit_handles: i32, flags: u32, environment: int, directory: int, startup: list[int], info: list[int]) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def WaitForSingleObject(handle: int, timeout: u32) -> u32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def GetExitCodeProcess(handle: int, code: list[u32]) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def TerminateProcess(handle: int, code: u32) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def CloseHandle(h: int) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def OpenProcess(access: u32, inherit: i32, pid: u32) -> int:
+    pass
+
+STILL_ACTIVE: int = 259
+CREATE_NEW_CONSOLE: int = 16
+DETACHED_PROCESS: int = 8
+CREATE_NO_WINDOW: int = 134217728
+SYNCHRONIZE: int = 1048576
+PROCESS_TERMINATE: int = 1
+PROCESS_QUERY_LIMITED_INFORMATION: int = 4096
+
+
+# --------------------------------------------------------------- environment ---
+
+def get_env(name: str) -> str:
+    """The variable's value; "" when unset (use env_has to tell unset from empty)."""
+    key: list[u16] = wide(name)
+    buf: list[u16] = []
+    buf.resize(32768)
+    n: int = int(GetEnvironmentVariableW(key, buf, u32(32768)))
+    if n == 0 or n >= 32768:
+        return ""
+    return buf.decode_utf16(n)
+
+
+def env_has(name: str) -> bool:
+    """True when the variable exists, even with an empty value (Rust var_os().is_some())."""
+    key: list[u16] = wide(name)
+    buf: list[u16] = [u16(0)]
+    clear_last_error()
+    n: int = int(GetEnvironmentVariableW(key, buf, u32(1)))
+    if n != 0:
+        return True
+    return last_error() != ERROR_ENVVAR_NOT_FOUND
+
+
+def set_env(name: str, value: str) -> bool:
+    """Set a variable of this process (it is inherited by children started afterwards)."""
+    key: list[u16] = wide(name)
+    val: list[u16] = wide(value)
+    return int(SetEnvironmentVariableW(key, val)) != 0
+
+
+def unset_env(name: str) -> bool:
+    """Remove a variable of this process."""
+    key: list[u16] = wide(name)
+    return int(SetEnvironmentVariableW(key, 0)) != 0
+
+
+# ------------------------------------------------------------------- command line ---
+
+def quote_arg(arg: str) -> str:
+    """Quote one argument the way the Windows C runtime (and Rust's Command) expects."""
+    needs: bool = arg == ""
+    for ch in arg:
+        if ch == " " or ch == "\t" or ch == "\"":
+            needs = True
+    if not needs:
+        return arg
+    out: list[str] = ["\""]
+    slashes: int = 0
+    for ch in arg:
+        if ch == "\\":
+            slashes += 1
+        elif ch == "\"":
+            out.append("\\" * (slashes * 2 + 1) + "\"")
+            slashes = 0
+        else:
+            out.append("\\" * slashes + ch)
+            slashes = 0
+    out.append("\\" * (slashes * 2) + "\"")
+    return "".join(out)
+
+
+def command_line(program: str, args: list[str]) -> str:
+    """The command line string for a program and its arguments."""
+    parts: list[str] = [quote_arg(program)]
+    for a in args:
+        parts.append(quote_arg(a))
+    return " ".join(parts)
+
+
+# ------------------------------------------------------------------------ processes ---
+
+def process_id() -> int:
+    """The id of this process."""
+    return int(GetCurrentProcessId())
+
+
+class Child:
+    """A started process; `pid` is its id."""
+
+    handle: int
+    pid: int
+
+    def __init__(self, handle: int, pid: int) -> None:
+        self.handle = handle
+        self.pid = pid
+
+    def exit_code(self) -> int:
+        """-1 while it runs, else its exit code."""
+        code: list[u32] = [u32(0)]
+        GetExitCodeProcess(self.handle, code)
+        if int(code[0]) == STILL_ACTIVE:
+            return -1
+        return int(code[0])
+
+    def wait(self, ms: int) -> bool:
+        """True when it finished within `ms` milliseconds (0 polls)."""
+        return int(WaitForSingleObject(self.handle, u32(ms))) == 0
+
+    def kill(self) -> None:
+        """Terminate it with exit code 1."""
+        TerminateProcess(self.handle, u32(1))
+
+    def close(self) -> None:
+        """Release the handle (the process keeps running)."""
+        CloseHandle(self.handle)
+
+
+def spawn(program: str, args: list[str], directory: str, flags: int) -> Child:
+    """Start `program` with `args`; `directory` "" keeps the current one. Raise OSError on failure."""
+    cmd: list[u16] = wide(command_line(program, args))
+    startup: list[int] = []
+    startup.resize(13)
+    startup[0] = 104
+    info: list[int] = [0, 0, 0]
+    cwd: int = 0
+    if directory != "":
+        cwd = wide_block(directory)
+    ok: int = int(CreateProcessW(0, cmd, 0, 0, i32(0), u32(flags), 0, cwd, startup, info))
+    code: int = last_error()
+    if cwd != 0:
+        mem.free(cwd)
+    if ok == 0:
+        raise_os("spawn", program, code)
+    CloseHandle(info[1])
+    return Child(info[0], info[2] & 4294967295)
+
+
+def pid_alive(pid: int) -> bool:
+    """True while a process with this id is running."""
+    handle: int = OpenProcess(u32(SYNCHRONIZE + PROCESS_QUERY_LIMITED_INFORMATION), i32(0), u32(pid))
+    if handle == 0:
+        return last_error() != ERROR_INVALID_PARAMETER
+    done: bool = int(WaitForSingleObject(handle, u32(0))) == 0
+    CloseHandle(handle)
+    return not done
+
+
+def kill_pid(pid: int) -> None:
+    """Terminate a process by id (nothing happens when it cannot be opened)."""
+    handle: int = OpenProcess(u32(PROCESS_TERMINATE), i32(0), u32(pid))
+    if handle != 0:
+        TerminateProcess(handle, u32(1))
+        CloseHandle(handle)
+
+
+def run(program: str, args: list[str], timeout_ms: int, flags: int = 134217728) -> int:
+    """Start a program and wait; the exit code, or -1 when it was killed after `timeout_ms`.
+
+    Output is not captured. By default the child gets no console window.
+    """
+    child: Child = spawn(program, args, "", flags)
+    if child.wait(timeout_ms):
+        code: int = child.exit_code()
+        child.close()
+        return code
+    child.kill()
+    child.close()
+    return -1

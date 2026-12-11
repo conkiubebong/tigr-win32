@@ -1,0 +1,17 @@
+"""tigr-win32: thin, safe Windows API bindings for Tigr programs.
+
+Import the part you need; each submodule declares only the functions it uses:
+
+    win32.errors   last error, FormatMessage text, ERROR_* codes
+    win32.text     UTF-16 helpers for API strings
+    win32.file     handles, whole-file and ranged I/O, directories, listing, atomic write
+    win32.path     path text helpers (join, parent, with_extension, full path)
+    win32.process  environment, spawn / wait / kill, process ids, module path
+    win32.clock    sleep, tick count, deadlines, unix time
+    win32.random   operating system random bytes
+    win32.console  standard handles, writing to stderr / stdout
+
+The package itself imports nothing, so `import win32` costs nothing.
+"""
+
+VERSION: str = "0.1.0"

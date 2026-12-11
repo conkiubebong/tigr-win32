@@ -1,0 +1,111 @@
+"""Path text helpers (pure string work, Windows separators) and API-backed path queries."""
+
+import mem
+from win32.text import wide, wide_block, from_block
+
+@extern("C", dll="kernel32.dll")
+def GetFullPathNameW(name: list[u16], size: u32, buf: list[u16], file_part: int) -> u32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def GetTempPathW(size: u32, buf: list[u16]) -> u32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def GetModuleFileNameW(module: int, buffer: list[u16], size: u32) -> u32:
+    pass
+
+
+def is_sep(ch: str) -> bool:
+    """True for / and \\."""
+    return ch == "/" or ch == "\\"
+
+
+def join_with(base: str, name: str, sep: str) -> str:
+    """base + sep + name, without doubling a separator `base` already ends with."""
+    if base == "":
+        return name
+    if is_sep(base[len(base) - 1]):
+        return base + name
+    return base + sep + name
+
+
+def join(base: str, name: str) -> str:
+    """Path::join on Windows: base + backslash + name."""
+    return join_with(base, name, "\\")
+
+
+def last_sep(path: str) -> int:
+    """Index of the last separator, or -1."""
+    k: int = len(path) - 1
+    while k >= 0:
+        if is_sep(path[k]):
+            return k
+        k -= 1
+    return -1
+
+
+def parent_of(path: str) -> str:
+    """Everything before the last separator ("" when there is none)."""
+    cut: int = last_sep(path)
+    if cut < 0:
+        return ""
+    return path[0:cut]
+
+
+def file_name(path: str) -> str:
+    """The last component."""
+    return path[last_sep(path) + 1:len(path)]
+
+
+def with_extension(path: str, ext: str) -> str:
+    """Path::with_extension: replace the extension of the last component, or add one.
+
+    A leading dot is not an extension separator (".hwm" has none). An empty `ext` removes it.
+    """
+    start: int = last_sep(path) + 1
+    dot: int = -1
+    k: int = len(path) - 1
+    while k > start:
+        if path[k] == ".":
+            dot = k
+            break
+        k -= 1
+    stem_end: int = len(path)
+    if dot > start:
+        stem_end = dot
+    if ext == "":
+        return path[0:stem_end]
+    return path[0:stem_end] + "." + ext
+
+
+def full_path(path: str) -> str:
+    """GetFullPathNameW: absolute form with . and .. resolved ("" on failure)."""
+    name: list[u16] = wide(path)
+    buf: list[u16] = []
+    buf.resize(32768)
+    n: int = int(GetFullPathNameW(name, u32(32768), buf, 0))
+    if n == 0 or n >= 32768:
+        return ""
+    return buf.decode_utf16(n)
+
+
+def temp_dir() -> str:
+    """The temporary folder without a trailing separator."""
+    buf: list[u16] = []
+    buf.resize(32768)
+    n: int = int(GetTempPathW(u32(32768), buf))
+    if n == 0 or n >= 32768:
+        return ""
+    text: str = buf.decode_utf16(n)
+    if len(text) > 3 and is_sep(text[len(text) - 1]):
+        text = text[0:len(text) - 1]
+    return text
+
+
+def module_path() -> str:
+    """Path of the running executable."""
+    buf: list[u16] = []
+    buf.resize(32768)
+    n: int = int(GetModuleFileNameW(0, buf, u32(32768)))
+    return buf.decode_utf16(n)
