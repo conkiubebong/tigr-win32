@@ -1,0 +1,10 @@
+{
+  "name": "tigr-smtp",
+  "description": "SMTP and ESMTP client: commands, AUTH, STARTTLS and message submission.",
+  "latest": "",
+  "versions": {},
+  "imports": [
+    "smtp"
+  ],
+  "verified_targets": []
+}
