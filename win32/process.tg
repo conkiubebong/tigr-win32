@@ -1,12 +1,16 @@
 """Environment variables, process ids and child processes.
 
 `spawn` starts a program without a shell; `Child` waits for it, reads its exit code or kills it.
+A .bat / .cmd file can only run through cmd.exe: `spawn` then quotes the arguments so that cmd
+treats them as data.
 The declarations of CreateProcessW, WaitForSingleObject, GetExitCodeProcess, TerminateProcess and
 CloseHandle match core/adb and DaomaiUI.
 """
 
 import mem
-from win32.errors import last_error, clear_last_error, raise_os, ERROR_ENVVAR_NOT_FOUND, ERROR_INVALID_PARAMETER, WAIT_TIMEOUT
+from win32.errors import last_error, clear_last_error, raise_os, ERROR_ENVVAR_NOT_FOUND, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER, WAIT_TIMEOUT
+from win32.file import is_file
+from win32.path import full_path
 from win32.text import wide, wide_block
 
 @extern("C", dll="kernel32.dll")
@@ -43,6 +47,14 @@ def CloseHandle(h: int) -> i32:
 
 @extern("C", dll="kernel32.dll")
 def OpenProcess(access: u32, inherit: i32, pid: u32) -> int:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def SearchPathW(path: int, name: list[u16], extension: int, size: u32, buf: list[u16], file_part: int) -> u32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def GetSystemDirectoryW(buf: list[u16], size: u32) -> u32:
     pass
 
 STILL_ACTIVE: int = 259
@@ -124,6 +136,83 @@ def command_line(program: str, args: list[str]) -> str:
     return " ".join(parts)
 
 
+# ------------------------------------------------------------------------ batch files ---
+
+def _is_batch(program: str) -> bool:
+    """Windows ignores trailing dots and spaces in a file name, so they are ignored here too."""
+    n: int = len(program)
+    while n > 0 and (program[n - 1] == " " or program[n - 1] == "."):
+        n -= 1
+    name: str = program[:n].lower()
+    return name.endswith(".bat") or name.endswith(".cmd")
+
+
+def _find_batch(program: str) -> str:
+    """The full path of a batch file: a name with a folder or drive is taken as it is, any
+    other is searched like CreateProcessW does. Raise OSError when there is no such file."""
+    found: str = ""
+    if "\\" in program or "/" in program or ":" in program:
+        found = full_path(program)
+    else:
+        key: list[u16] = wide(program)
+        buf: list[u16] = []
+        buf.resize(32768)
+        n: int = int(SearchPathW(0, key, 0, u32(32768), buf, 0))
+        if n > 0 and n < 32768:
+            found = full_path(buf.decode_utf16(n))
+    if found == "" or not is_file(found):
+        raise_os("spawn", program, ERROR_FILE_NOT_FOUND)
+    return found
+
+
+def _batch_arg(arg: str) -> str:
+    """One argument of a batch file (Rust `append_bat_arg`): every ASCII symbol not known to
+    be safe forces quotes, `"` is doubled, and `%` and CR cannot expand `%VAR%`."""
+    quote: bool = arg == "" or arg.endswith("\\")
+    safe: str = "#$*+-./:?@\\_"
+    for ch in arg:
+        c: int = ord(ch)
+        alnum: bool = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+        if (c < 128 and not (alnum or ch in safe)) or (c >= 127 and c < 160):
+            quote = True
+    out: list[str] = []
+    if quote:
+        out.append("\"")
+    slashes: int = 0
+    for ch in arg:
+        if ch == "\\":
+            slashes += 1
+        else:
+            if ch == "\"":
+                out.append("\\" * slashes + "\"")
+            elif ch == "%" or ord(ch) == 13:
+                out.append("%%cd:~,")
+            slashes = 0
+        out.append(ch)
+    if quote:
+        out.append("\\" * slashes + "\"")
+    return "".join(out)
+
+
+def _batch_command_line(program: str, script: str, args: list[str]) -> str:
+    """`"<system>\\cmd.exe" /e:ON /v:OFF /d /c ""script" args..."`. What cmd cannot carry is
+    refused: `"`, `^`, `%` in the script path, and a line break or NUL in an argument."""
+    system: list[u16] = []
+    system.resize(1024)
+    length: int = int(GetSystemDirectoryW(system, u32(1024)))
+    cmd_exe: str = system.decode_utf16(length) + "\\cmd.exe"
+    bad: bool = "\"" in script or "^" in script or "%" in script
+    parts: list[str] = ["\"" + cmd_exe + "\" /e:ON /v:OFF /d /c \"\"" + script + "\""]
+    for a in args:
+        for ch in a:
+            if ord(ch) == 0 or ord(ch) == 10 or ord(ch) == 13:
+                bad = True
+        parts.append(_batch_arg(a))
+    if bad:
+        raise_os("spawn", program, ERROR_INVALID_PARAMETER)
+    return " ".join(parts) + "\""
+
+
 # ------------------------------------------------------------------------ processes ---
 
 def process_id() -> int:
@@ -163,8 +252,16 @@ class Child:
 
 
 def spawn(program: str, args: list[str], directory: str, flags: int) -> Child:
-    """Start `program` with `args`; `directory` "" keeps the current one. Raise OSError on failure."""
-    cmd: list[u16] = wide(command_line(program, args))
+    """Start `program` with `args`; `directory` "" keeps the current one. Raise OSError on failure.
+
+    A .bat / .cmd program runs through the system cmd.exe with the arguments kept as data; a
+    line break or NUL in one of them raises OSError."""
+    line: str = ""
+    if _is_batch(program):
+        line = _batch_command_line(program, _find_batch(program), args)
+    else:
+        line = command_line(program, args)
+    cmd: list[u16] = wide(line)
     startup: list[int] = []
     startup.resize(13)
     startup[0] = 104

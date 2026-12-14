@@ -66,4 +66,8 @@ The access rights used for these calls are exported as `SYNCHRONIZE`, `PROCESS_T
 
 ## Command lines
 
-`quote_arg(arg)` quotes one argument the way the Windows C runtime reads it; `command_line(program, args)` joins them. `spawn` uses both. `cmd.exe` and batch files parse their command line by other rules, so do not pass untrusted text to them.
+`quote_arg(arg)` quotes one argument the way the Windows C runtime reads it; `command_line(program, args)` joins them. `spawn` uses both for ordinary programs.
+
+A `.bat` or `.cmd` program runs through the system `cmd.exe`, which reads a command line by other rules. `spawn` and `run` quote its arguments for `cmd` (the rules of Rust's `Command`), so `&`, `|`, `<`, `>` and `%VAR%` in an argument stay text. They raise `OSError` for an argument with a line break or NUL, and for a script path with `"`, `^` or `%`. The file is found before `cmd.exe` starts, so a missing one raises. In v0.1.0 such arguments could run as commands.
+
+This protects the `cmd.exe` line only: a batch file that expands `%1` without care can still run text from it. `command_line` does not apply these rules, and when the program you start is `cmd.exe` itself, do not pass it untrusted text.

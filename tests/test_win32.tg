@@ -94,6 +94,48 @@ def test_remove_tree_links(base: str) -> None:
         remove_tree(tree)
 
 
+def test_batch_args(base: str, helper: str) -> None:
+    """A .bat / .cmd target runs through cmd.exe: its arguments must stay data."""
+    folder: str = join(base, "batdir")
+    create_dirs(folder)
+    bat: str = join(folder, "echoit.bat")
+    spaced: str = join(folder, "echo it.bat")
+    out: str = join(folder, "got.txt")
+    marker: str = join(base, "marker")
+    body: list[int] = utf8_of("@echo off\r\n\"" + helper + "\" echo \"%~dp0got.txt\" %*\r\n")
+    check(write_file(bat, body) == 0 and write_file(spaced, body) == 0, "batch files written")
+    evil: str = "a&echo.>" + marker
+    args: list[str] = [evil, "x|y", "<z>", "p q", "%PATH%", "a\"&echo.>" + marker, "end\\"]
+    want: str = "|".join(args) + "|"
+    for name in [bat, spaced, bat + " . "]:
+        check(run(name, args, 10000) == 7, "batch exit code")
+        check(not exists(marker), "batch argument did not run as a command")
+        check(read_all(out) == utf8_of(want), "batch arguments arrive unchanged")
+        remove_file(out)
+        remove_file(marker)
+        run(name, [evil], 10000)
+        check(not exists(marker), "a single batch argument did not run as a command")
+        remove_file(marker)
+    raised: bool = False
+    try:
+        run(bat, ["a\n" + evil], 10000)
+    except OSError as e:
+        raised = raised_code() == ERROR_INVALID_PARAMETER
+    check(raised and not exists(marker), "a line break in a batch argument is refused")
+    raised = False
+    try:
+        run(bat, [evil + chr(0)], 10000)
+    except OSError as e:
+        raised = raised_code() == ERROR_INVALID_PARAMETER
+    check(raised and not exists(marker), "a NUL in a batch argument is refused")
+    raised = False
+    try:
+        run(join(folder, "no such.cmd"), [], 10000)
+    except OSError as e:
+        raised = raised_code() == ERROR_FILE_NOT_FOUND
+    check(raised, "a missing batch file raises")
+
+
 def main() -> None:
     work: str = sys.argv[1]
     helper: str = sys.argv[2]
@@ -178,6 +220,7 @@ def main() -> None:
     check(write_atomic_u8(join(work, "atomic.json"), small) == 0 and read_all(join(work, "atomic.json")) == [1, 2, 255], "write_atomic_u8")
 
     test_remove_tree_links(join(work, "links"))
+    test_batch_args(join(work, "batch"), helper)
 
     # environment
     check(not env_has("TIGR_WIN32_TEST") and get_env("TIGR_WIN32_TEST") == "", "unset variable")

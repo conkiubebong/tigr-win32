@@ -23,7 +23,7 @@ Distribution `tigr-win32` exposes `import win32` (package) and the submodules be
 | `win32/text.tg` | string conversions (no externs) |
 | `win32/file.tg` | `CreateFileW`, `ReadFile`, `WriteFile`, `CloseHandle`, `GetFileSizeEx`, `SetFilePointerEx`, `FlushFileBuffers`, `GetFileAttributesW`, `CreateDirectoryW`, `DeleteFileW`, `RemoveDirectoryW`, `CopyFileW`, `MoveFileExW`, `FindFirstFileW`, `FindNextFileW`, `FindClose` |
 | `win32/path.tg` | `GetFullPathNameW`, `GetTempPathW`, `GetModuleFileNameW` |
-| `win32/process.tg` | `GetEnvironmentVariableW`, `SetEnvironmentVariableW`, `GetCurrentProcessId`, `CreateProcessW`, `WaitForSingleObject`, `GetExitCodeProcess`, `TerminateProcess`, `OpenProcess`, `CloseHandle` |
+| `win32/process.tg` | `GetEnvironmentVariableW`, `SetEnvironmentVariableW`, `GetCurrentProcessId`, `CreateProcessW`, `SearchPathW`, `GetSystemDirectoryW`, `WaitForSingleObject`, `GetExitCodeProcess`, `TerminateProcess`, `OpenProcess`, `CloseHandle` |
 | `win32/clock.tg` | `Sleep`, `GetTickCount64` |
 | `win32/random.tg` | `BCryptGenRandom` |
 | `win32/console.tg` | `GetStdHandle`, `WriteFile` |
@@ -39,4 +39,4 @@ Distribution `tigr-win32` exposes `import win32` (package) and the submodules be
 
 ## Dependencies
 
-- No dependencies. Imports between submodules: `file` -> `errors`, `text`, `path`; `process` -> `errors`, `text`; `path` -> `text`.
+- No dependencies. Imports between submodules: `file` -> `errors`, `text`, `path`; `process` -> `errors`, `text`, `file`, `path`; `path` -> `text`.
