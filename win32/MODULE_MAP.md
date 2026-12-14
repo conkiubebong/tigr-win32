@@ -28,6 +28,15 @@ Distribution `tigr-win32` exposes `import win32` (package) and the submodules be
 | `win32/random.tg` | `BCryptGenRandom` |
 | `win32/console.tg` | `GetStdHandle`, `WriteFile` |
 
+## Other files
+
+| Path | Holds |
+| --- | --- |
+| `win32/__init__.tg` | the package entry; declares only `VERSION` |
+| `win32/docs/` | user documentation, [index](docs/README.md) |
+| `tests/test_win32.tg`, `tests/helper.tg`, `tests/run_tests.ps1` | tests, their child process and the runner |
+| `tests/benchmarks/bench_file.tg` | file throughput benchmark |
+
 ## Dependencies
 
 - No dependencies. Imports between submodules: `file` -> `errors`, `text`, `path`; `process` -> `errors`, `text`; `path` -> `text`.

@@ -1,0 +1,69 @@
+# Environment and processes (`win32.process`)
+
+## Environment variables
+
+```tigr
+from win32.process import set_env, get_env, env_has, unset_env
+
+def main() -> None:
+    set_env("DEMO_VALUE", "")
+    print(env_has("DEMO_VALUE"))          # True
+    set_env("DEMO_VALUE", "42")
+    print(get_env("DEMO_VALUE"))          # 42
+    unset_env("DEMO_VALUE")
+    print(env_has("DEMO_VALUE"))          # False
+
+main()
+```
+
+`get_env` returns `""` both for an unset and for an empty variable; `env_has` tells them apart. Changes apply to this process and are inherited by children started afterwards.
+
+## Running a program and waiting
+
+```tigr
+from win32.process import run
+
+def main() -> None:
+    print(run("cmd.exe", ["/c", "exit", "3"], 10000))    # 3
+
+main()
+```
+
+`run(program, args, timeout_ms, flags)` returns the exit code, or `-1` after killing the child when the time is up. Output is not captured. The default `flags` is `CREATE_NO_WINDOW`. A start failure raises `OSError`.
+
+## Managing a child
+
+```tigr
+from win32.process import Child, spawn, pid_alive, CREATE_NO_WINDOW
+
+def main() -> None:
+    child: Child = spawn("cmd.exe", ["/c", "pause"], "", CREATE_NO_WINDOW)
+    print(child.pid > 0)
+    if not child.wait(200):
+        child.kill()
+        child.wait(5000)
+    print(child.exit_code())
+    print(pid_alive(child.pid))
+    child.close()
+
+main()
+```
+
+`spawn(program, args, directory, flags)` starts a program without a shell. An empty `directory` keeps the current one. Flags: `0`, `CREATE_NEW_CONSOLE`, `DETACHED_PROCESS`, `CREATE_NO_WINDOW`. Handles are not inherited.
+
+| `Child` method | Does |
+|---|---|
+| `wait(ms)` | `True` when it finished within `ms` (`0` polls) |
+| `exit_code()` | `-1` while it runs, else the exit code. A program that exits with `259` (`STILL_ACTIVE`) also reads as `-1`. |
+| `kill()` | terminate with exit code `1` |
+| `close()` | release the handle; the process keeps running |
+
+## By process id
+
+`process_id()` is this process. `pid_alive(pid)` is `True` while a process with the id runs, including one that may not be opened for lack of rights. `kill_pid(pid)` terminates it and does nothing when it cannot be opened.
+
+The access rights used for these calls are exported as `SYNCHRONIZE`, `PROCESS_TERMINATE` and `PROCESS_QUERY_LIMITED_INFORMATION`.
+
+## Command lines
+
+`quote_arg(arg)` quotes one argument the way the Windows C runtime reads it; `command_line(program, args)` joins them. `spawn` uses both. `cmd.exe` and batch files parse their command line by other rules, so do not pass untrusted text to them.
