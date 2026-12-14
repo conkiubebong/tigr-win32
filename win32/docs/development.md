@@ -17,7 +17,7 @@ From the repository root:
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\run_tests.ps1 -Compiler daomai.exe
 ```
 
-It builds `tests/test_win32.tg` and a child-process helper with `daomai build --release` and runs 67 checks (real files, folders, processes, environment; Unicode names; a 3 MB file; error codes). Give `-Compiler` the path of your `daomai.exe`; the default in the script is a path on the maintainer's machine.
+It builds `tests/test_win32.tg` and a child-process helper with `daomai build --release` and runs 90 checks (real files, folders, junctions, processes, environment; Unicode names; a 3 MB file; error codes). Two more checks cover symbolic links and are skipped when the account may not create them (no Developer Mode or elevation). Give `-Compiler` the path of your `daomai.exe`; the default in the script is a path on the maintainer's machine.
 
 ## Benchmark
 

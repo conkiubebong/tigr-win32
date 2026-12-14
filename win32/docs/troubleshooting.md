@@ -1,8 +1,10 @@
 # Troubleshooting and warnings
 
-## `remove_tree` follows junctions and directory links
+## `remove_tree` and links
 
-`remove_tree` treats a junction or directory symbolic link like an ordinary folder. It goes into it and **deletes the files of the link target**, also when the target is outside the tree being removed. Do not use it on a tree that may contain links, or that another user or program can write to.
+`remove_tree` removes a junction, symbolic link or mount point itself and does not touch its target, whether the link is the argument or lies below it. Versions up to 0.1.0 went into junctions and directory links and **deleted the files of the target**; check that your copy has this fix.
+
+Limits: a link in the middle of the path you pass (`link\sub`) is followed, as by every Win32 call. The check and the deletion are separate steps, so another program that replaces a folder with a junction while `remove_tree` runs can still redirect it. Do not remove a tree that an untrusted program can write to at the same time.
 
 ## `conflicting @extern signature for DeleteFileW`
 

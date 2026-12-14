@@ -39,6 +39,6 @@ Data is a `list[int]` of bytes (0 to 255).
 | `win32.text` | UTF-16 and byte conversions | [Text conversions](win32/docs/text.md) |
 | `win32.clock`, `win32.random`, `win32.console` | sleep and timers, system random bytes, standard handles | [Time, random and console](win32/docs/system.md) |
 
-Read [the warnings](win32/docs/troubleshooting.md) before using `remove_tree` or mixing this module with `fs`.
+Read [the warnings](win32/docs/troubleshooting.md) before using `remove_tree` on folders other programs write to, or mixing this module with `fs`.
 
 Full index: [win32/docs/README.md](win32/docs/README.md). Licence: MIT or Apache-2.0.

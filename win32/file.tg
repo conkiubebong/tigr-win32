@@ -15,7 +15,7 @@ can mix them. `DeleteFileW` takes a `list[u16]` here, as there; a program that a
 import mem
 from win32.errors import last_error, raise_os, clear_last_error
 from win32.text import wide, wide_block, from_block
-from win32.path import join, parent_of, with_extension
+from win32.path import join, parent_of, with_extension, full_path, is_sep
 
 @extern("C", dll="kernel32.dll")
 def CreateFileW(name: list[u16], access: u32, share: u32, sec: int, disp: u32, flags: u32, templ: int) -> int:
@@ -85,6 +85,7 @@ INVALID_HANDLE: int = -1
 INVALID_ATTRIBUTES: int = 4294967295
 ATTRIBUTE_DIRECTORY: int = 16
 ATTRIBUTE_READONLY: int = 1
+ATTRIBUTE_REPARSE_POINT: int = 1024
 GENERIC_READ: int = 2147483648
 GENERIC_WRITE: int = 1073741824
 FILE_APPEND_DATA: int = 4
@@ -510,16 +511,57 @@ def list_dir(path: str) -> list[str]:
     return names
 
 
-def remove_tree(path: str) -> None:
-    """Delete a file, or a directory with everything in it; failures are ignored."""
+def _is_link(path: str) -> bool:
+    """A junction, symbolic link or mount point: a reparse point that names another place.
+
+    True also when the tag of a reparse point cannot be read, so the caller does not go into it.
+    """
+    a: int = attributes(path)
+    if a == INVALID_ATTRIBUTES or (a & ATTRIBUTE_REPARSE_POINT) == 0:
+        return False
+    block: int = wide_block(path)
+    data: int = mem.alloc(600)
+    h: int = FindFirstFileW(block, data)
+    mem.free(block)
+    link: bool = True
+    if h != INVALID_HANDLE:
+        # dwReserved0 (offset 36) holds the reparse tag; bit 0x20000000 marks a name surrogate.
+        link = (mem.read_u8(data + 39) & 32) != 0
+        FindClose(h)
+    mem.free(data)
+    return link
+
+
+def _remove_entry(path: str) -> None:
+    """remove_tree for one existing entry; `path` must not end with a separator."""
     if not exists(path):
         return
-    if not is_dir(path):
+    directory: bool = is_dir(path)
+    if directory and not _is_link(path):
+        for name in list_dir(path):
+            _remove_entry(join(path, name))
+    if directory:
+        remove_dir(path)
+    else:
         remove_file(path)
+
+
+def remove_tree(path: str) -> None:
+    """Delete a file, or a directory with everything in it; failures are ignored.
+
+    A junction or symbolic link, at `path` or below it, is removed itself; its target is not touched.
+    """
+    if not exists(path):
         return
-    for name in list_dir(path):
-        remove_tree(join(path, name))
-    remove_dir(path)
+    # "link\" and "link\." would name the target of the link, so reduce them to "link".
+    clean: str = path
+    if not path.startswith("\\\\?\\"):
+        clean = full_path(path)
+        if clean == "":
+            return
+    while len(clean) > 1 and is_sep(clean[len(clean) - 1]) and clean[len(clean) - 2] != ":":
+        clean = clean[0:len(clean) - 1]
+    _remove_entry(clean)
 
 
 def write_atomic(path: str, data: list[int]) -> int:

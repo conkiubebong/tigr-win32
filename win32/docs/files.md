@@ -72,7 +72,7 @@ main()
 | `copy_file(source, target)` | copy, overwriting the target |
 | `rename_over(source, target)`, `replace_file(source, target)` | move, replacing the target (code / raise) |
 | `remove_file(path)`, `remove_dir(path)` | delete a file / an empty directory |
-| `remove_tree(path)` | delete everything below `path`, ignoring failures. **Read the [junction warning](troubleshooting.md#remove_tree-follows-junctions-and-directory-links) first.** |
+| `remove_tree(path)` | delete `path` and everything below it, ignoring failures; links are removed, not followed ([details](troubleshooting.md#remove_tree-and-links)) |
 
 ## Atomic replace
 

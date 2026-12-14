@@ -30,6 +30,70 @@ def sample(n: int, salt: int) -> list[int]:
     return out
 
 
+def mklink(kind: str, link: str, target: str) -> bool:
+    """`cmd /c mklink`: kind "/J" junction, "/D" directory symlink, "" file symlink."""
+    args: list[str] = ["/c", "mklink"]
+    if kind != "":
+        args.append(kind)
+    args.append(link)
+    args.append(target)
+    return run(get_env("ComSpec"), args, 10000) == 0
+
+
+def fill_target(target: str) -> None:
+    create_dirs(join(target, "sub"))
+    write_all(join(target, "keep.txt"), [1])
+    write_all(join(target, "sub\\deep.txt"), [2])
+
+
+def intact(target: str) -> bool:
+    return is_file(join(target, "keep.txt")) and is_file(join(target, "sub\\deep.txt"))
+
+
+def test_remove_tree_links(base: str) -> None:
+    """remove_tree removes a link itself and never what it points at (all of it below `base`)."""
+    outside: str = join(base, "outside")
+    tree: str = join(base, "tree")
+
+    # a junction below the tree
+    fill_target(outside)
+    create_dirs(join(tree, "a\\b"))
+    check(mklink("/J", join(tree, "a\\b\\j"), outside), "create a junction")
+    remove_tree(tree)
+    check(not exists(tree), "remove_tree removes a tree holding a junction")
+    check(intact(outside), "remove_tree keeps the target of a junction below the tree")
+
+    # the junction is the argument, also written so that Win32 would resolve through it
+    for suffix in ["", "\\", "/", "\\\\", "\\.", "\\.\\"]:
+        fill_target(outside)
+        link: str = join(base, "top")
+        check(mklink("/J", link, outside), "create a junction")
+        remove_tree(link + suffix)
+        check(not exists(link), "remove_tree removes a junction given as '" + suffix + "'")
+        check(intact(outside), "remove_tree keeps the target of a junction given as '" + suffix + "'")
+        remove_dir(link)
+
+    # a junction whose target is gone
+    gone: str = join(base, "gone")
+    create_dirs(gone)
+    create_dirs(tree)
+    check(mklink("/J", join(tree, "dangling"), gone), "create a junction")
+    remove_dir(gone)
+    remove_tree(tree)
+    check(not exists(tree), "remove_tree removes a dangling junction")
+
+    # symbolic links need Developer Mode or an elevated process
+    fill_target(outside)
+    create_dirs(tree)
+    if mklink("/D", join(tree, "dirlink"), outside) and mklink("", join(tree, "filelink"), join(outside, "keep.txt")):
+        remove_tree(tree)
+        check(not exists(tree), "remove_tree removes a tree holding symbolic links")
+        check(intact(outside), "remove_tree keeps the targets of symbolic links")
+    else:
+        print("SKIP symbolic link checks: no privilege to create them")
+        remove_tree(tree)
+
+
 def main() -> None:
     work: str = sys.argv[1]
     helper: str = sys.argv[2]
@@ -112,6 +176,8 @@ def main() -> None:
     check(write_file(join(work, "swap.bin"), [1]) == 0 and rename_over(join(work, "copy.bin"), join(work, "swap.bin")) == 0 and file_size(join(work, "swap.bin")) == 3000000 and not exists(join(work, "copy.bin")), "rename_over replaces")
     check(write_atomic(join(work, "atomic.json"), [49, 50]) == 0 and read_all(join(work, "atomic.json")) == [49, 50] and not exists(join(work, "atomic.tmp")), "write_atomic")
     check(write_atomic_u8(join(work, "atomic.json"), small) == 0 and read_all(join(work, "atomic.json")) == [1, 2, 255], "write_atomic_u8")
+
+    test_remove_tree_links(join(work, "links"))
 
     # environment
     check(not env_has("TIGR_WIN32_TEST") and get_env("TIGR_WIN32_TEST") == "", "unset variable")

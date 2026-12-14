@@ -6,7 +6,7 @@
 - [Errors](errors.md): error codes or `OSError`, system messages.
 - [Text conversions](text.md): UTF-16 for API strings, UTF-8 bytes, hex.
 - [Time, random and console](system.md): sleeping, timers, system random bytes, standard handles.
-- [Troubleshooting and warnings](troubleshooting.md): `remove_tree` and junctions, the `fs` conflict, other limits.
+- [Troubleshooting and warnings](troubleshooting.md): `remove_tree` and links, the `fs` conflict, other limits.
 - [Design, testing and origin](development.md): for people who change the module.
 
 Install with `daomai install tigr-win32`, then import a submodule, for example `from win32.file import read_all`.
