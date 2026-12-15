@@ -1,4 +1,4 @@
-"""tigr-win32: thin, safe Windows API bindings for Tigr programs.
+"""tigr_win32: thin, safe Windows API bindings for Tigr programs.
 
 Import the part you need; each submodule declares only the functions it uses:
 

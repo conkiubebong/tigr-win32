@@ -1,6 +1,10 @@
 {
   "name": "tigr_win32",
   "description": "Thin, safe Windows API bindings for Tigr programs: last-error messages, file-backed I/O, directories, processes, environment, timers, system random.",
+  "summary": "Thin safe Windows API bindings: last-error messages, file-backed I/O, directories, processes, environment, timers and system random bytes; Windows only.",
+  "domain": "system-os",
+  "use_when": "Use it for low-level Windows calls; use tigr_posix on Linux and tigr_process to run programs.",
+  "keywords": ["win32", "windows api", "kernel32", "last error", "file io", "environment", "timer", "ffi"],
   "latest": "v0.2.0",
   "versions": {
     "v0.1.0": {

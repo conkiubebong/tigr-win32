@@ -1,4 +1,4 @@
-"""Tests for tigr-win32. Run through tests/run_tests.ps1 (it passes a scratch folder and the helper exe)."""
+"""Tests for tigr_win32. Run through tests/run_tests.ps1 (it passes a scratch folder and the helper exe)."""
 
 import sys
 from win32.errors import *
