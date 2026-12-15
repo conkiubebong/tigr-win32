@@ -1,4 +1,4 @@
-# Build and run the tigr-win32 tests (Windows x64).
+# Build and run the tigr_win32 tests (Windows x64).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tests\run_tests.ps1 [-Compiler daomai.exe] [-Out out]
 param(
     [string]$Compiler = 'e:\github\Tigr\work\release\v0.2.4\payload\daomai.exe',

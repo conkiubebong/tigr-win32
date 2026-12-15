@@ -1,4 +1,4 @@
-# tigr-win32 documentation
+# tigr_win32 documentation
 
 - [Files and directories](files.md): whole files, ranges, handles, folders, atomic replace.
 - [Paths](paths.md): joining and splitting path text, full path, temp folder.
@@ -9,7 +9,7 @@
 - [Troubleshooting and warnings](troubleshooting.md): `remove_tree` and links, the `fs` conflict, other limits.
 - [Design, testing and origin](development.md): for people who change the module.
 
-Install with `daomai install tigr-win32`, then import a submodule, for example `from win32.file import read_all`.
+Install with `daomai install tigr_win32`, then import a submodule, for example `from win32.file import read_all`.
 
 ## Platforms
 

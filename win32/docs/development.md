@@ -6,7 +6,7 @@
 - **Big transfers use raw memory blocks** (`mem.alloc`, 1 MiB) with `ReadFile` / `WriteFile` on the address, so a 70 MB file is read with 70 reads of 1 MiB, not copied through per-call packed lists.
 - **A submodule declares only what it uses.** `import win32` loads nothing; a program that only reads files does not link process or random-number imports.
 - **Two error styles.** See [Errors](errors.md). The code-returning layer is what `core/store` used (booleans), the raising layer what `core/update` used (exceptions); both were separate copies before.
-- **No hashing here.** Streaming SHA-256 comes from `tigr-sha256` (`sha2.new_sha256()`); the CNG based hashing that `core/update` first carried was dropped.
+- **No hashing here.** Streaming SHA-256 comes from `tigr_sha256` (`sha2.new_sha256()`); the CNG based hashing that `core/update` first carried was dropped.
 - Naming follows `windows-sys` and Go's `golang.org/x/sys/windows` for the raw API names (`CreateFileW`, `GetFileAttributesW`, ...) and Rust's `std::fs` / `std::env` for the helpers (`create_dirs`, `rename_over`, `with_extension`).
 
 ## Test

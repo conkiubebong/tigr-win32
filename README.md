@@ -1,11 +1,11 @@
-# tigr-win32
+# tigr_win32
 
 Thin, safe Windows API bindings for Tigr programs: last-error messages, file-backed I/O, directories, processes, environment, timers and system random bytes. Windows only; tested on Windows x64. No dependencies.
 
 ## Install
 
 ```
-daomai install tigr-win32
+daomai install tigr_win32
 ```
 
 ## Quick start

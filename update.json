@@ -1,5 +1,5 @@
 {
-  "name": "tigr-win32",
+  "name": "tigr_win32",
   "description": "Thin, safe Windows API bindings for Tigr programs: last-error messages, file-backed I/O, directories, processes, environment, timers, system random.",
   "latest": "v0.1.0",
   "versions": {

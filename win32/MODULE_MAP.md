@@ -2,7 +2,7 @@
 
 ## Capabilities
 
-Distribution `tigr-win32` exposes `import win32` (package) and the submodules below.
+Distribution `tigr_win32` exposes `import win32` (package) and the submodules below.
 
 | Capability | Public API | Verified targets |
 | --- | --- | --- |
