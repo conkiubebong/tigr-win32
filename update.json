@@ -4,8 +4,17 @@
   "summary": "Thin safe Windows API bindings: last-error messages, file-backed I/O, directories, processes, environment, timers and system random bytes; Windows only.",
   "domain": "system-os",
   "use_when": "Use it for low-level Windows calls; use tigr_posix on Linux and tigr_process to run programs.",
-  "keywords": ["win32", "windows api", "kernel32", "last error", "file io", "environment", "timer", "ffi"],
-  "latest": "v0.2.0",
+  "keywords": [
+    "win32",
+    "windows api",
+    "kernel32",
+    "last error",
+    "file io",
+    "environment",
+    "timer",
+    "ffi"
+  ],
+  "latest": "v0.2.1",
   "versions": {
     "v0.1.0": {
       "url": "https://github.com/conkiubebong/tigr-win32/releases/download/v0.1.0/tigr-win32-v0.1.0.zip",
@@ -16,6 +25,12 @@
     "v0.2.0": {
       "url": "https://github.com/conkiubebong/tigr_win32/releases/download/v0.2.0/tigr_win32-v0.2.0.zip",
       "sha256": "ebd72114c2b5cd5c48ae0f3c1bd5b97b7be106da73f0b5d6dad0f068938822b0",
+      "date": "2026-12-15",
+      "dependencies": {}
+    },
+    "v0.2.1": {
+      "url": "https://github.com/conkiubebong/tigr_win32/releases/download/v0.2.1/tigr_win32-v0.2.1.zip",
+      "sha256": "b4fa877d6f3efc56e8909147f381837568d137012a96dbcabda8b40ba55a2797",
       "date": "2026-12-15",
       "dependencies": {}
     }
