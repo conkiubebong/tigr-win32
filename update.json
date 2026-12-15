@@ -1,12 +1,18 @@
 {
   "name": "tigr_win32",
   "description": "Thin, safe Windows API bindings for Tigr programs: last-error messages, file-backed I/O, directories, processes, environment, timers, system random.",
-  "latest": "v0.1.0",
+  "latest": "v0.2.0",
   "versions": {
     "v0.1.0": {
       "url": "https://github.com/conkiubebong/tigr-win32/releases/download/v0.1.0/tigr-win32-v0.1.0.zip",
       "sha256": "7330da993dc2c5f9df6fa20dbe1249a562093a8830db8eea8715390dcb6ff369",
       "date": "2026-12-12",
+      "dependencies": {}
+    },
+    "v0.2.0": {
+      "url": "https://github.com/conkiubebong/tigr_win32/releases/download/v0.2.0/tigr_win32-v0.2.0.zip",
+      "sha256": "ebd72114c2b5cd5c48ae0f3c1bd5b97b7be106da73f0b5d6dad0f068938822b0",
+      "date": "2026-12-15",
       "dependencies": {}
     }
   },
