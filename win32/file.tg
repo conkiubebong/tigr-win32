@@ -265,6 +265,7 @@ def file_size(path: str) -> int:
         return -1
     n: int = f.size()
     f.close()
+    del f
     return n
 
 
@@ -272,10 +273,13 @@ def read_range_file(path: str, offset: int, count: int, out: list[int]) -> int:
     """Append bytes `offset` .. `offset + count` (fewer at the end) to `out`; 0 or the Win32 error."""
     f: File = open_read(path)
     if not f.valid:
-        return f.code
+        code0: int = f.code
+        del f
+        return code0
     if offset > 0 and not f.seek(offset, FILE_BEGIN):
         code: int = f.code
         f.close()
+        del f
         return code
     block: int = mem.alloc(CHUNK)
     left: int = count
@@ -295,6 +299,7 @@ def read_range_file(path: str, offset: int, count: int, out: list[int]) -> int:
         left -= got
     mem.free(block)
     f.close()
+    del f
     return code2
 
 
@@ -310,7 +315,9 @@ def read_file_u8(path: str, out: list[u8]) -> int:
     """Like read_file for a `list[u8]` buffer."""
     f: File = open_read(path)
     if not f.valid:
-        return f.code
+        code0: int = f.code
+        del f
+        return code0
     block: int = mem.alloc(CHUNK)
     code: int = 0
     more: bool = True
@@ -326,6 +333,7 @@ def read_file_u8(path: str, out: list[u8]) -> int:
                 out.append(u8(mem.read_u8(block + i)))
     mem.free(block)
     f.close()
+    del f
     return code
 
 
@@ -333,12 +341,15 @@ def write_file(path: str, data: list[int]) -> int:
     """Create or truncate `path` with `data`, flushed; 0 or the Win32 error."""
     f: File = create(path)
     if not f.valid:
-        return f.code
+        code0: int = f.code
+        del f
+        return code0
     ok: bool = f.write(data)
     code: int = f.code
     if ok:
         f.flush()
     f.close()
+    del f
     if ok:
         return 0
     return code
@@ -348,7 +359,9 @@ def write_file_u8(path: str, data: list[u8], flush: bool = False) -> int:
     """Create or truncate `path` with a `list[u8]`; 0 or the Win32 error."""
     f: File = create(path)
     if not f.valid:
-        return f.code
+        code0: int = f.code
+        del f
+        return code0
     n: int = len(data)
     block: int = mem.alloc(n + 1)
     for i in range(n):
@@ -359,6 +372,7 @@ def write_file_u8(path: str, data: list[u8], flush: bool = False) -> int:
     if ok and flush:
         f.flush()
     f.close()
+    del f
     if ok:
         return 0
     return code
@@ -368,10 +382,13 @@ def append_file(path: str, data: list[int]) -> int:
     """Append `data`, creating the file; 0 or the Win32 error."""
     f: File = open_append(path)
     if not f.valid:
-        return f.code
+        code0: int = f.code
+        del f
+        return code0
     ok: bool = f.write(data)
     code: int = f.code
     f.close()
+    del f
     if ok:
         return 0
     return code
@@ -381,7 +398,9 @@ def append_file_u8(path: str, data: list[u8]) -> int:
     """Append a `list[u8]`; 0 or the Win32 error."""
     f: File = open_append(path)
     if not f.valid:
-        return f.code
+        code0: int = f.code
+        del f
+        return code0
     n: int = len(data)
     block: int = mem.alloc(n + 1)
     for i in range(n):
@@ -390,6 +409,7 @@ def append_file_u8(path: str, data: list[u8]) -> int:
     mem.free(block)
     code: int = f.code
     f.close()
+    del f
     if ok:
         return 0
     return code
@@ -402,6 +422,7 @@ def same_content(path: str, data: list[int]) -> bool:
         return False
     f: File = open_read(path)
     if not f.valid:
+        del f
         return False
     block: int = mem.alloc(CHUNK)
     at: int = 0
@@ -421,6 +442,7 @@ def same_content(path: str, data: list[int]) -> bool:
             at += got
     mem.free(block)
     f.close()
+    del f
     return same
 
 
