@@ -1,0 +1,10 @@
+from win32.file import read_file
+
+i: int = 0
+while i < 100:
+    data: list[int] = []
+    code: int = read_file("README.md", data)
+    if code != 0:
+        raise RuntimeError("read failed")
+    del data
+    i += 1
